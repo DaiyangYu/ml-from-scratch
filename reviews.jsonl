@@ -9,3 +9,4 @@
 {"topic": "deepfm", "time": "2026-11-28T03:06:12+00:00", "rating": "again", "passed": true, "first_run_passed": false, "failed_runs": 3, "minutes": 28, "peeked": true}
 {"topic": "fm", "time": "2026-11-29T01:33:23+00:00", "rating": "good", "passed": true, "first_run_passed": false, "failed_runs": 1, "minutes": 13, "peeked": false, "conceptual": false}
 {"topic": "deepfm", "time": "2026-11-29T01:43:03+00:00", "rating": "good", "passed": true, "first_run_passed": true, "failed_runs": 0, "minutes": 9, "peeked": false}
+{"topic": "din_attention", "time": "2026-11-30T04:10:01+00:00", "rating": "again", "passed": true, "first_run_passed": false, "failed_runs": 1, "minutes": 12, "peeked": true}
