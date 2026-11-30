@@ -74,6 +74,19 @@ def test_identical_towers_and_inputs_give_one():
     assert_close(model(feats, feats), torch.ones(3), "相同向量之间的匹配分")
 
 
+def test_zero_tower_output_does_not_produce_nan():
+    model = DSSM(4, 4, out_dim=5, hidden=8)
+    with torch.no_grad():
+        for p in model.parameters():
+            p.zero_()
+    u = model.encode_user(torch.zeros(2, 4))
+    i = model.encode_item(torch.zeros(2, 4))
+    s = model(torch.zeros(2, 4), torch.zeros(2, 4))
+    assert not u.isnan().any() and not i.isnan().any() and not s.isnan().any(), (
+        "塔输出全零向量时归一化出现了 nan（请使用 F.normalize 或对范数设 eps 下限，不要直接除以 norm）"
+    )
+
+
 @pytest.mark.parametrize("seed", [0, 1, 2])
 def test_matches_reference(seed):
     model, reference = paired(DSSM, Reference, 12, 20, out_dim=16, hidden=24, seed=seed)

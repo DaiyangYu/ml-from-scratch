@@ -43,3 +43,13 @@ new = "return self.predict_proba(X)"
 name = "sigmoid 写成 exp(z) / (1 + exp(z))，输入很大时得到 nan"
 old = "return np.exp(-np.logaddexp(0.0, -z))"
 new = "return np.exp(z) / (1.0 + np.exp(z))"
+
+[[mutant]]
+name = "loss 直接用 y*log(p) + (1-y)*log(1-p)，logit 很大时产生 0 * (-inf) = nan"
+old = "return float(np.mean(np.logaddexp(0.0, logits) - y * logits))"
+new = "p = sigmoid(logits); return float(-np.mean(y * np.log(p) + (1.0 - y) * np.log(1.0 - p)))"
+
+[[mutant]]
+name = "loss 求和而不是对样本取平均"
+old = "return float(np.mean(np.logaddexp(0.0, logits) - y * logits))"
+new = "return float(np.sum(np.logaddexp(0.0, logits) - y * logits))"

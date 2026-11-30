@@ -34,3 +34,24 @@ new = "u = self.context_emb(center)"
 name = "漏掉负样本项"
 old = "return (pos_loss + neg_loss).mean()"
 new = "return pos_loss.mean()"
+
+[[mutant]]
+name = "先算 sigmoid 再取 log，内积绝对值大时溢出为 inf"
+old = """        pos_loss = -F.logsigmoid(pos_score)                # [B]
+        # 负样本对：希望 σ(score) 接近 0，即 σ(-score) 接近 1。这里的负号最容易写反
+        neg_loss = -F.logsigmoid(-neg_score).sum(dim=-1)"""
+new = """        pos_loss = -torch.log(torch.sigmoid(pos_score))
+        neg_loss = -torch.log(torch.sigmoid(-neg_score)).sum(dim=-1)"""
+
+[[mutant]]
+name = "两张表保留默认 N(0, 1) 初始化，dim=100 时初始内积标准差达 10"
+old = """        bound = 0.5 / dim
+        nn.init.uniform_(self.center_emb.weight, -bound, bound)
+        nn.init.zeros_(self.context_emb.weight)
+"""
+new = ""
+
+[[mutant]]
+name = "两张表同时全置为 0，在起点完全没有梯度"
+old = "nn.init.uniform_(self.center_emb.weight, -bound, bound)"
+new = "nn.init.zeros_(self.center_emb.weight)"

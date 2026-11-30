@@ -1,5 +1,9 @@
 """K-means 的测试。"""
 
+import subprocess
+import sys
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -168,3 +172,31 @@ def test_matches_reference(seed):
     for max_iters in (1, 4, 100):
         expected_centers, expected_labels = reference(X, init, max_iters=max_iters)
         assert_result(kmeans(X, init, max_iters=max_iters), expected_centers, expected_labels, f"与参考实现对照（{max_iters} 轮）")
+
+
+LARGE_MEMORY_CASE = """
+import resource
+import numpy as np
+from kmeans import kmeans
+resource.setrlimit(resource.RLIMIT_AS, (2 << 30, 2 << 30))
+rng = np.random.default_rng(0)
+X = rng.normal(size=(25_000, 64))
+init = X[:600].copy()
+centers, labels = kmeans(X, init, max_iters=3)
+print(centers.shape, labels.shape, int(labels.sum()))
+"""
+
+
+def test_large_k_uses_matrix_multiplication_without_3d_broadcast():
+    """n=25000, k=600, d=64：三维广播 [n, k, d] 需要近 8 GB 内存，矩阵乘展开只需约 120 MB。"""
+    try:
+        result = subprocess.run(
+            [sys.executable, "-c", LARGE_MEMORY_CASE],
+            cwd=Path(__file__).parent, capture_output=True, text=True, timeout=10,
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail("大规模 K-means 在 10 秒内未完成，请用矩阵乘法展开欧氏距离并避免逐簇扫全表")
+    error = result.stderr.strip().splitlines()[-1] if result.stderr.strip() else ""
+    assert result.returncode == 0, (
+        f"n=25000, k=600, d=64 时在 2 GB 内存上限内运行失败（请用 ||x||²+||c||²-2x·c 替代三维广播）：{error}"
+    )

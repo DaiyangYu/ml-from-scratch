@@ -36,3 +36,8 @@ new = """        u = self.user_tower(user_feats)
 name = "点积没有在向量维度上求和"
 old = "return (u * i).sum(dim=-1)  # [B]"
 new = "return (u * i)"
+
+[[mutant]]
+name = "手写除以模长时未设 eps 下限，塔输出零向量时产生 NaN"
+old = "return F.normalize(self.user_tower(user_feats), dim=-1)"
+new = "v = self.user_tower(user_feats); return v / v.norm(dim=-1, keepdim=True)"

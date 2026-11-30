@@ -11,7 +11,7 @@ from skipgram_ref import SkipGramNS as Reference
 
 
 def log_sigmoid(x):
-    return -math.log1p(math.exp(-x))
+    return x - math.log1p(math.exp(x)) if x < 0 else -math.log1p(math.exp(-x))
 
 
 def by_definition(model, center, pos_context, neg_contexts):
@@ -38,6 +38,31 @@ def random_batch(vocab_size, batch, k):
 
 def test_parameters_follow_readme():
     paired(SkipGramNS, Reference, 50, dim=8)
+
+
+def test_initial_loss_and_nonzero_gradients():
+    torch.manual_seed(0)
+    model = SkipGramNS(200, dim=100)
+    inputs = random_batch(200, 16, 5)
+    loss = model(*inputs)
+    # 初始内积接近 0 时，损失应在 (1 + 5) * ln 2 ≈ 4.16 附近；默认 N(0, 1) 下内积 std=10，损失会飙升到 ~24
+    assert loss.item() < 5.0, (
+        f"dim=100, K=5 时初始损失高达 {loss.item():.2f}（理想值约 4.16），请对词向量表做合理初始化"
+    )
+    loss.backward()
+    total_grad = model.center_emb.weight.grad.abs().sum().item() + model.context_emb.weight.grad.abs().sum().item()
+    assert total_grad > 0, "两张词向量表不能同时初始化为 0，否则起点没有任何梯度"
+
+
+def test_extreme_dot_products_stay_finite():
+    model = SkipGramNS(3, dim=1)
+    with torch.no_grad():
+        model.center_emb.weight.copy_(torch.tensor([[10.0], [10.0], [10.0]]))
+        model.context_emb.weight.copy_(torch.tensor([[-10.0], [10.0], [10.0]]))
+    # 正样本内积 = -100，负样本内积 = +100：若写 log(sigmoid(·)) 会因 log(0) 得到 inf
+    loss = model(torch.tensor([0]), torch.tensor([0]), torch.tensor([[1, 2]]))
+    assert torch.isfinite(loss), "内积绝对值很大时损失出现了 inf 或 nan（请使用 logsigmoid）"
+    assert_close(loss, torch.tensor(300.0), "极端内积下的损失", atol=1e-3)
 
 
 def test_loss_is_scalar():

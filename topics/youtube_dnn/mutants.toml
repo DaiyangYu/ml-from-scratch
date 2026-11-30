@@ -34,3 +34,13 @@ new = "u = avg "
 name = "只求和不取平均"
 old = "avg = (h * m).sum(dim=1) / m.sum(dim=1).clamp(min=1)"
 new = "avg = (h * m).sum(dim=1)"
+
+[[mutant]]
+name = "item_emb 保留默认 N(0, 1) 初始化"
+old = "        nn.init.normal_(self.item_emb.weight, std=0.02)  # 小方差初始化，避免默认 N(0, 1) 使初始候选点积过大\n"
+new = ""
+
+[[mutant]]
+name = "item_emb 全初始化为 0，所有候选无法区分"
+old = "nn.init.normal_(self.item_emb.weight, std=0.02)"
+new = "nn.init.zeros_(self.item_emb.weight)"

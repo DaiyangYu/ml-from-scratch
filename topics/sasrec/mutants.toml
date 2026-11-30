@@ -2,18 +2,37 @@
 
 [[mutant]]
 name = "忘了因果 mask（能看到未来的 item）"
-old = "x = block(x, causal)"
-new = "x = block(x)"
+old = "x = block(x, attn_mask) * keep"
+new = "x = block(x) * keep"
 
 [[mutant]]
-name = "把 padding mask 乘进注意力 mask（左侧 padding 时得到 NaN）"
-old = "causal = torch.tril(torch.ones(L, L, device=seq.device)).view(1, 1, L, L)"
-new = "causal = torch.tril(torch.ones(L, L, device=seq.device)).view(1, 1, L, L) * (seq != 0).view(B, 1, 1, L)"
+name = "没有在注意力 mask 中屏蔽左侧 padding 键（真实行为注意力泄漏到 pad 的偏置上）"
+old = "attn_mask = (causal & valid.view(B, 1, 1, L)) | eye"
+new = "attn_mask = causal.view(1, 1, L, L)"
+
+[[mutant]]
+name = "屏蔽了 padding 键但没有给左侧 pad 查询留对角线出口（整行 -inf 导致 softmax 出 NaN）"
+old = "attn_mask = (causal & valid.view(B, 1, 1, L)) | eye"
+new = "attn_mask = (causal & valid.view(B, 1, 1, L))"
+
+[[mutant]]
+name = "初始化 item_emb 后忘了把 padding_idx=0 那一行重新置零"
+old = """        with torch.no_grad():
+            self.item_emb.weight[0].zero_()
+"""
+new = ""
+
+[[mutant]]
+name = "item_emb 保留默认 N(0, 1) 初始化，dim=64 下初始候选点积打分过大"
+old = """        nn.init.normal_(self.item_emb.weight, std=0.02)
+        nn.init.normal_(self.pos_emb.weight, std=0.02)
+"""
+new = ""
 
 [[mutant]]
 name = "漏掉位置编码"
-old = "x = self.item_emb(seq) + self.pos_emb(pos)"
-new = "x = self.item_emb(seq)"
+old = "x = (self.item_emb(seq) + self.pos_emb(pos)) * keep"
+new = "x = self.item_emb(seq) * keep"
 
 [[mutant]]
 name = "取了第一个位置的表示打分"
@@ -21,20 +40,9 @@ old = "seq_out = self.forward(seq)[:, -1]"
 new = "seq_out = self.forward(seq)[:, 0]"
 
 [[mutant]]
-name = "因果 mask 写成上三角（只能看到未来）"
-old = "causal = torch.tril("
-new = "causal = torch.triu("
-
-[[mutant]]
 name = "Block 之后没有把 padding 位置置零"
-old = """            x = block(x, causal)
-            x = x * keep"""
-new = """            x = block(x, causal)"""
-
-[[mutant]]
-name = "加完位置编码后没有把 padding 位置置零"
-old = "        x = x * keep  # 进入第一个 Block 之前"
-new = "        x = x + 0  # 进入第一个 Block 之前"
+old = "x = block(x, attn_mask) * keep"
+new = "x = block(x, attn_mask)"
 
 [[mutant]]
 name = "漏掉最后的 LayerNorm"

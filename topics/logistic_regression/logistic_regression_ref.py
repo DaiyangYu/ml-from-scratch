@@ -34,6 +34,14 @@ class LogisticRegression:
             self.b -= self.lr * grad_b
         return self
 
+    def loss(self, X, y):
+        X = np.asarray(X, dtype=float)
+        y = np.asarray(y, dtype=float)
+        logits = X @ self.w + self.b
+        # -y log σ(z) - (1-y) log(1-σ(z)) 化简后等于 log(1 + exp(z)) - y*z = logaddexp(0, z) - y*z。
+        # 不能先算 p = sigmoid(z) 再算 y*log(p) + (1-y)*log(1-p)：z 很大时 1-p 舍入成 0，0 * (-inf) 会得到 nan
+        return float(np.mean(np.logaddexp(0.0, logits) - y * logits))
+
     def predict_proba(self, X):
         return sigmoid(np.asarray(X, dtype=float) @ self.w + self.b)
 

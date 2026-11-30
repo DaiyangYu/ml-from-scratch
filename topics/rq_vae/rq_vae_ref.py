@@ -9,8 +9,12 @@ class ResidualQuantizer(nn.Module):
     def __init__(self, num_levels, codebook_size, dim, beta=0.25):
         super().__init__()
         self.beta = beta
-        # 每层一个独立的码本；后面的层量化的是前面留下的残差，数值越来越小
+        # 每层一个独立的码本；后面的层量化的是前面留下的残差，数值越来越小。
+        # VQ-VAE 惯例：用 [-1/K, 1/K] 小范围均匀初始化，避免默认 N(0, 1) 初始模长过大导致码本坍缩
         self.codebooks = nn.ModuleList([nn.Embedding(codebook_size, dim) for _ in range(num_levels)])
+        bound = 1.0 / codebook_size
+        for codebook in self.codebooks:
+            nn.init.uniform_(codebook.weight, -bound, bound)
 
     def forward(self, z):  # [B, dim]
         residual = z
@@ -18,8 +22,14 @@ class ResidualQuantizer(nn.Module):
         loss = z.new_zeros(())
         codes = []
         for codebook in self.codebooks:
-            # 残差与每个码字的欧氏距离的平方：[B, 1, dim] - [1, K, dim] -> [B, K]
-            distances = (residual.unsqueeze(1) - codebook.weight.unsqueeze(0)).pow(2).sum(dim=-1)
+            weight = codebook.weight  # [K, dim]
+            # ||r - e||² = ||r||² + ||e||² - 2 r·eᵀ，只产生 [B, K] 矩阵；
+            # 切忌写 (residual.unsqueeze(1) - weight.unsqueeze(0)).pow(2)，三维张量 [B, K, dim] 极易 OOM
+            distances = (
+                residual.pow(2).sum(dim=-1, keepdim=True)
+                + weight.pow(2).sum(dim=-1)
+                - 2.0 * (residual @ weight.T)
+            )
             index = distances.argmin(dim=-1)  # [B]
             e = codebook(index)               # [B, dim]
             # 两项数值相同，区别只在梯度流向：前一项把码字拉向残差，后一项（乘 beta）把残差拉向码字

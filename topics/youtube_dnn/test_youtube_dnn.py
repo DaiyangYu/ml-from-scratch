@@ -35,6 +35,16 @@ def test_parameters_follow_readme():
     paired(YouTubeDNN, Reference, 50, dim=8, hidden=16)
 
 
+def test_item_embedding_initialization():
+    torch.manual_seed(0)
+    model = YouTubeDNN(200, dim=64, hidden=128)
+    w = model.item_emb.weight.detach()
+    assert w.abs().max().item() < 1.0, (
+        f"item_emb 权重最大绝对值达 {w.abs().max().item():.2f}，请做小方差初始化（避免默认 N(0, 1)）"
+    )
+    assert (w - w[0]).abs().max().item() > 0, "item_emb 不能全部初始化为相同的值（如全 0），否则所有候选物品无法区分"
+
+
 @pytest.mark.parametrize("batch, length, k, dim", [(5, 7, 4, 8), (1, 3, 6, 5), (4, 1, 3, 6), (3, 9, 1, 4)])
 def test_matches_definition(batch, length, k, dim):
     model = randomize(YouTubeDNN(40, dim=dim, hidden=16))

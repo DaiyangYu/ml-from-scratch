@@ -1,0 +1,46 @@
+# 典型的错误写法。每一项是对参考实现的一处替换；`uv run drill verify` 会确认测试能拦住它们。
+
+[[mutant]]
+name = "linear 权重没有初始化为 0（保留了 nn.Embedding 默认的 N(0, 1)）"
+old = "        nn.init.zeros_(self.linear.weight)\n"
+new = ""
+
+[[mutant]]
+name = "w0 没有初始化为 0"
+old = "self.w0 = nn.Parameter(torch.zeros(1))"
+new = "self.w0 = nn.Parameter(torch.ones(1))"
+
+[[mutant]]
+name = "offsets 没有通过 register_buffer 注册（写成普通属性）"
+old = '        self.register_buffer("offsets", offsets)'
+new = "        self.offsets = offsets"
+
+[[mutant]]
+name = "offsets 被设成了可训练的 nn.Parameter"
+old = '        self.register_buffer("offsets", offsets)'
+new = "        self.offsets = nn.Parameter(offsets, requires_grad=False)"
+
+[[mutant]]
+name = "offsets 漏掉起始的 0，各域整体错位"
+old = "[0, *field_dims[:-1]]"
+new = "field_dims"
+
+[[mutant]]
+name = "前向时忘了加 offsets，所有特征域复用了表头几行"
+old = "self.linear(x + self.offsets)"
+new = "self.linear(x)"
+
+[[mutant]]
+name = "漏加全局偏置 w0"
+old = "+ self.w0"
+new = "+ 0.0"
+
+[[mutant]]
+name = "用了无参 squeeze()，在 B=1 时把 batch 维也挤掉了"
+old = "self.linear(x + self.offsets).squeeze(-1).sum(dim=1) + self.w0"
+new = "(self.linear(x + self.offsets).sum(dim=1) + self.w0).squeeze()"
+
+[[mutant]]
+name = "输出过了 sigmoid，返回概率而不是原始 logit"
+old = "return self.linear(x + self.offsets).squeeze(-1).sum(dim=1) + self.w0"
+new = "return torch.sigmoid(self.linear(x + self.offsets).squeeze(-1).sum(dim=1) + self.w0)"

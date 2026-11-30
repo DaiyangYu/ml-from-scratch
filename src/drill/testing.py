@@ -20,18 +20,43 @@ def randomize(module: nn.Module, seed: int = 0, scale: float = 0.5) -> nn.Module
 
 
 def assert_same_parameters(model: nn.Module, reference: nn.Module) -> None:
-    """检查参数名和形状是否符合 README 的规定。"""
-    mine = {name: tuple(value.shape) for name, value in model.state_dict().items()}
-    expected = {name: tuple(value.shape) for name, value in reference.state_dict().items()}
+    """检查参数与 buffer 的名字、形状、类型及固定 buffer 的数值是否符合 README 的规定。"""
+    mine_params = {name: tuple(value.shape) for name, value in model.named_parameters()}
+    expected_params = {name: tuple(value.shape) for name, value in reference.named_parameters()}
+    mine_buffers = dict(model.named_buffers())
+    expected_buffers = dict(reference.named_buffers())
+
     problems = []
-    for name in sorted(expected.keys() - mine.keys()):
-        problems.append(f"缺少参数 {name}，形状应为 {expected[name]}")
-    for name in sorted(mine.keys() - expected.keys()):
-        problems.append(f"多出参数 {name}")
-    for name in sorted(expected.keys() & mine.keys()):
-        if mine[name] != expected[name]:
-            problems.append(f"参数 {name} 的形状应为 {expected[name]}，实际为 {mine[name]}")
-    assert not problems, "参数与 README 的规定不一致：\n  " + "\n  ".join(problems)
+    for name in sorted(expected_params.keys() - mine_params.keys()):
+        problems.append(f"缺少参数 {name}，形状应为 {expected_params[name]}")
+    for name in sorted(mine_params.keys() - expected_params.keys()):
+        if name in expected_buffers:
+            problems.append(f"{name} 应通过 register_buffer 注册为 buffer，不应设为可训练的 nn.Parameter")
+        else:
+            problems.append(f"多出参数 {name}")
+    for name in sorted(expected_params.keys() & mine_params.keys()):
+        if mine_params[name] != expected_params[name]:
+            problems.append(f"参数 {name} 的形状应为 {expected_params[name]}，实际为 {mine_params[name]}")
+
+    for name in sorted(expected_buffers.keys() - mine_buffers.keys()):
+        if name not in mine_params:
+            problems.append(
+                f"缺少 buffer {name}，形状应为 {tuple(expected_buffers[name].shape)}（请用 register_buffer 注册）"
+            )
+    for name in sorted(mine_buffers.keys() - expected_buffers.keys()):
+        problems.append(f"多出 buffer {name}")
+    for name in sorted(expected_buffers.keys() & mine_buffers.keys()):
+        act, exp = mine_buffers[name], expected_buffers[name]
+        if tuple(act.shape) != tuple(exp.shape):
+            problems.append(f"buffer {name} 的形状应为 {tuple(exp.shape)}，实际为 {tuple(act.shape)}")
+        elif act.dtype != exp.dtype:
+            problems.append(f"buffer {name} 的 dtype 应为 {exp.dtype}，实际为 {act.dtype}")
+        else:
+            same = torch.allclose(act, exp) if exp.is_floating_point() else torch.equal(act, exp)
+            if not same:
+                problems.append(f"buffer {name} 的数值不正确，应为 {exp.tolist()}，实际为 {act.tolist()}")
+
+    assert not problems, "参数或 buffer 与 README 的规定不一致：\n  " + "\n  ".join(problems)
 
 
 def paired(model_class, reference_class, *args, seed: int = 0, **kwargs):
@@ -40,7 +65,10 @@ def paired(model_class, reference_class, *args, seed: int = 0, **kwargs):
     reference = reference_class(*args, **kwargs)
     assert_same_parameters(model, reference)
     randomize(reference, seed)
-    model.load_state_dict(reference.state_dict())
+    ref_params = dict(reference.named_parameters())
+    with torch.no_grad():
+        for name, param in model.named_parameters():
+            param.copy_(ref_params[name])
     return model.eval(), reference.eval()
 
 

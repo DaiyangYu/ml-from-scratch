@@ -5,9 +5,9 @@ import torch.nn as nn
 
 
 class DeepFM(nn.Module):
-    def __init__(self, num_features, n_fields, dim=16, hidden=64):
+    def __init__(self, field_dims, dim=16, hidden=64):
         super().__init__()
         raise NotImplementedError
 
-    def forward(self, feat_ids):  # [B, n_fields] -> [B, 1]
+    def forward(self, feat_ids):  # [B, F] -> [B]
         raise NotImplementedError

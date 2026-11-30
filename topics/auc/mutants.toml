@@ -36,12 +36,34 @@ new = '''    positive_scores, negative_scores = scores[labels == 1], scores[labe
 
 [[mutant]]
 name = "GAUC 对各用户简单平均，没有按样本数加权"
-old = "weight = len(user_labels)"
+old = "weight = end - start  # 按该用户的样本数（曝光数）加权，不是各用户简单平均"
 new = "weight = 1"
 
 [[mutant]]
 name = "GAUC 把只有一类样本的用户按 0.5 计入"
-old = "            continue  # 只有一类样本的用户没有正负样本对，AUC 无定义：跳过，也不计入权重"
-new = """            weighted_sum += 0.5 * len(user_labels)
-            total_weight += len(user_labels)
+old = """        if n_pos == 0 or n_pos == weight:
+            continue  # 只有一类样本的用户没有正负样本对，AUC 无定义：跳过，也不计入权重"""
+new = """        if n_pos == 0 or n_pos == weight:
+            weighted_sum += 0.5 * weight
+            total_weight += weight
             continue"""
+
+[[mutant]]
+name = "GAUC 没有先按 user_ids 排序，直接按相邻元素切分（同一用户不相邻时切碎）"
+old = 'order = np.argsort(user_ids, kind="stable")'
+new = "order = np.arange(n)"
+
+[[mutant]]
+name = "GAUC 逐用户做全表布尔掩码 user_ids == user（复杂度 O(U·n)，用户多时超时）"
+old = '    order = np.argsort(user_ids, kind="stable")'
+new = '''    ws, tw = 0.0, 0.0
+    for user in np.unique(user_ids):
+        mask = user_ids == user
+        ul = labels[mask]
+        np_ = int((ul == 1).sum())
+        if np_ == 0 or np_ == len(ul):
+            continue
+        ws += len(ul) * auc(ul, scores[mask])
+        tw += len(ul)
+    return float(ws / tw)
+    order = np.argsort(user_ids, kind="stable")'''

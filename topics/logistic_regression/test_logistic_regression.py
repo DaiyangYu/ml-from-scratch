@@ -129,6 +129,26 @@ def test_predict_proba_extreme_inputs():
     assert np.allclose(probabilities, [1.0, 0.0, 0.5]), f"w · x + b 为 1000、-1000、0 时概率应为 1、0、0.5，实际为 {probabilities}"
 
 
+def test_loss_matches_bce_and_stays_finite_on_extreme_logits():
+    X, y = random_data(15, n=30, d=4)
+    model = LogisticRegression(lr=0.2, n_iters=25).fit(X, y)
+    logits = torch.tensor(X @ model.w + model.b, dtype=torch.float64)
+    expected = F.binary_cross_entropy_with_logits(logits, torch.tensor(y, dtype=torch.float64)).item()
+    val = model.loss(X, y)
+    assert isinstance(val, float), f"loss 应返回 float，实际为 {type(val).__name__}"
+    assert val == pytest.approx(expected, abs=1e-10), "loss 与二元交叉熵不一致"
+
+    # 极端 logit = ±1000：预测正确时损失为 0，预测全反时损失约为 1000，不能出现 nan 或 inf
+    model.w = np.array([1.0])
+    model.b = 0.0
+    X_ext = np.array([[1000.0], [-1000.0]])
+    with np.errstate(all="ignore"):
+        good_loss = model.loss(X_ext, np.array([1, 0]))
+        bad_loss = model.loss(X_ext, np.array([0, 1]))
+    assert math.isfinite(good_loss) and good_loss == pytest.approx(0.0, abs=1e-9), "极端正确预测下 loss 应为 0 且不能为 nan"
+    assert math.isfinite(bad_loss) and bad_loss == pytest.approx(1000.0, abs=1e-6), "极端错误预测下 loss 应约为 1000 且不能为 inf/nan"
+
+
 def test_predict_returns_labels():
     X, y = random_data(11)
     model = LogisticRegression(lr=0.3, n_iters=40).fit(X, y)

@@ -1,4 +1,4 @@
-"""逻辑回归。要求见同目录下的 README.md。"""
+"""稠密逻辑回归与梯度下降。要求见同目录下的 README.md。"""
 
 import numpy as np
 
@@ -8,6 +8,9 @@ class LogisticRegression:
         raise NotImplementedError
 
     def fit(self, X, y):  # X: [n, d], y: [n] -> self
+        raise NotImplementedError
+
+    def loss(self, X, y):  # X: [n, d], y: [n] -> float
         raise NotImplementedError
 
     def predict_proba(self, X):  # [n, d] -> [n]

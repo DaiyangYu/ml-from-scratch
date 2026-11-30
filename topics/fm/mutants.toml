@@ -26,11 +26,26 @@ old = "return self.w0 + linear_part + cross"
 new = "return self.w0 + cross"
 
 [[mutant]]
-name = "先平方再求和与先求和再平方写成同一个"
-old = "square_of_sum = v.sum(dim=1).pow(2) "
-new = "square_of_sum = v.pow(2).sum(dim=1) "
+name = "前向时漏加 offsets"
+old = "idx = feat_ids + self.offsets"
+new = "idx = feat_ids"
 
 [[mutant]]
-name = "在隐维度上求和而不是在特征维度上求和"
-old = "square_of_sum = v.sum(dim=1).pow(2) "
-new = "square_of_sum = v.sum(dim=2, keepdim=True).pow(2).expand(-1, -1, v.size(2)).sum(dim=1) "
+name = "emb 保留默认 N(0, 1) 初始化，多特征域下初始 logit 爆炸"
+old = "        nn.init.normal_(self.emb.weight, std=0.01)\n"
+new = ""
+
+[[mutant]]
+name = "emb 全初始化为 0，落在鞍点上导致二阶项梯度为 0"
+old = "nn.init.normal_(self.emb.weight, std=0.01)"
+new = "nn.init.zeros_(self.emb.weight)"
+
+[[mutant]]
+name = "带 feat_vals 时漏乘二阶隐向量"
+old = "            v = v * vals.unsqueeze(-1)\n"
+new = ""
+
+[[mutant]]
+name = "带 feat_vals 时漏乘一阶权重"
+old = "            w = w * vals\n"
+new = ""

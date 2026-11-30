@@ -10,7 +10,7 @@ class MF(nn.Module):
         # Embedding 就是一张可训练的表，输入 id 取出对应的一行；反向传播时只有被取到的行有梯度
         self.user_emb = nn.Embedding(num_users, dim)  # P: [num_users, dim]
         self.item_emb = nn.Embedding(num_items, dim)  # Q: [num_items, dim]
-        # 常见做法是用小方差初始化，避免初始预测分过大（本题不作要求）
+        # nn.Embedding 默认 N(0, 1) 会使点积方差放大为 dim；但也不能全置 0，否则 ∂<u,i>/∂u = i = 0 梯度死在鞍点上
         nn.init.normal_(self.user_emb.weight, std=0.01)
         nn.init.normal_(self.item_emb.weight, std=0.01)
 

@@ -10,9 +10,12 @@ class ESMM(nn.Module):
         super().__init__()
         raise NotImplementedError
 
-    def forward(self, x):  # [B, in_dim] -> (p_ctr, p_cvr, p_ctcvr)，各为 [B]
+    def forward(self, x):  # [B, in_dim] -> (ctr_logit, cvr_logit)，各为 [B]
+        raise NotImplementedError
+
+    def predict_proba(self, x):  # [B, in_dim] -> (p_ctr, p_cvr, p_ctcvr)，各为 [B]
         raise NotImplementedError
 
 
-def esmm_loss(p_ctr, p_ctcvr, click, conversion):  # 均为 [B] -> 标量
+def esmm_loss(ctr_logit, cvr_logit, click, conversion):  # 均为 [B] -> 标量
     raise NotImplementedError

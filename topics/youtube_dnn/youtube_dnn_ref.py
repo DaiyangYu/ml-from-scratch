@@ -9,6 +9,7 @@ class YouTubeDNN(nn.Module):
         super().__init__()
         # 历史物品和候选物品共用这一张表；物品侧没有塔，这一行向量就相当于 softmax 的类别权重
         self.item_emb = nn.Embedding(num_items, dim)
+        nn.init.normal_(self.item_emb.weight, std=0.02)  # 小方差初始化，避免默认 N(0, 1) 使初始候选点积过大
         # 塔的输出维度要等于 dim，才能与物品向量做点积
         self.user_tower = nn.Sequential(nn.Linear(dim, hidden), nn.ReLU(), nn.Linear(hidden, dim))
 

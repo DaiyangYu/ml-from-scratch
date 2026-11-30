@@ -1,5 +1,9 @@
 """RQ-VAE 残差量化的测试。"""
 
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 import torch
 
@@ -59,6 +63,17 @@ def build(levels, size, dim, beta=0.25, seed=0):
 def test_parameters_follow_readme():
     paired(ResidualQuantizer, Reference, 3, 8, 4)
     paired(ResidualQuantizer, Reference, 1, 5, 2, beta=0.5)
+
+
+def test_codebook_initialization_is_small_and_distinct():
+    torch.manual_seed(0)
+    model = ResidualQuantizer(num_levels=4, codebook_size=256, dim=64)
+    for level, cb in enumerate(model.codebooks):
+        w = cb.weight.detach()
+        assert w.abs().max().item() < 1.0, (
+            f"第 {level + 1} 层码本权重最大绝对值达 {w.abs().max().item():.2f}，请做小范围初始化（避免默认 N(0, 1)）"
+        )
+        assert (w - w[0]).abs().max().item() > 0, f"第 {level + 1} 层码本所有码字完全相同，所有样本只会命中 0 号码字"
 
 
 @pytest.mark.parametrize("levels, size, dim, batch", SHAPES)
@@ -164,3 +179,37 @@ def test_matches_reference(levels, size, dim, batch, seed):
     assert torch.equal(codes, expected_codes), "codes 与参考实现不一致"
     assert_close(z_q, expected_z_q, "z_q")
     assert_close(loss, expected_loss, "loss")
+
+
+LARGE_CODEBOOK_CASE = """
+import resource
+import torch
+from rq_vae import ResidualQuantizer
+
+# import torch 会映射数 GB 的动态库虚拟地址空间，因此按当前已占用的 VmSize 增加 512 MB 设为上限
+vm_kb = next(int(line.split()[1]) for line in open("/proc/self/status") if line.startswith("VmSize:"))
+limit = vm_kb * 1024 + (512 << 20)
+resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+
+torch.manual_seed(0)
+model = ResidualQuantizer(num_levels=2, codebook_size=2048, dim=128).eval()
+z = torch.randn(2048, 128)
+with torch.no_grad():
+    z_q, loss, codes = model(z)
+print(tuple(codes.shape))
+"""
+
+
+def test_large_batch_and_codebook_without_3d_broadcast():
+    """B=2048, K=2048, dim=128：三维广播 [B, K, dim] 产生超过 4 GB 中间张量，平方和展开只需 16 MB。"""
+    try:
+        result = subprocess.run(
+            [sys.executable, "-c", LARGE_CODEBOOK_CASE],
+            cwd=Path(__file__).parent, capture_output=True, text=True, timeout=10,
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail("大码本 RQ-VAE 在 10 秒内未算完，请用 ||r||² + ||e||² - 2 r·eᵀ 计算距离")
+    error = result.stderr.strip().splitlines()[-1] if result.stderr.strip() else ""
+    assert result.returncode == 0, (
+        f"B=2048, K=2048, dim=128 时在 3 GB 内存上限内运行失败（请避免 [B, 1, dim] - [1, K, dim] 三维广播）：{error}"
+    )

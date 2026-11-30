@@ -9,6 +9,21 @@ new = """        self.emb = nn.Embedding(num_features, dim)
 """
 
 [[mutant]]
+name = "前向时忘了加特征域偏移 offsets"
+old = "idx = feat_ids + self.offsets"
+new = "idx = feat_ids"
+
+[[mutant]]
+name = "emb 保留默认 N(0, 1) 初始化，多特征域下初始交叉项爆炸"
+old = "        nn.init.normal_(self.emb.weight, std=0.01)  # 避免默认 N(0, 1) 导致多域二阶交叉项初始 logit 爆炸\n"
+new = ""
+
+[[mutant]]
+name = "emb 全初始化为 0，FM 二阶交叉项无梯度"
+old = "nn.init.normal_(self.emb.weight, std=0.01)"
+new = "nn.init.zeros_(self.emb.weight)"
+
+[[mutant]]
 name = "漏掉 DNN 分支的输出"
 old = "return self.w0 + linear_part + cross + dnn_out"
 new = "return self.w0 + linear_part + cross"
@@ -27,11 +42,6 @@ new = "return self.w0 + cross + dnn_out"
 name = "漏掉全局偏置 w0"
 old = "return self.w0 + linear_part + cross + dnn_out"
 new = "return linear_part + cross + dnn_out"
-
-[[mutant]]
-name = "交叉项两项相减的顺序写反"
-old = "(square_of_sum - sum_of_square)"
-new = "(sum_of_square - square_of_sum)"
 
 [[mutant]]
 name = "交叉项漏掉系数 0.5"

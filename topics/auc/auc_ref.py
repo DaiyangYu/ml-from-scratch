@@ -32,14 +32,24 @@ def gauc(labels, scores, user_ids):
     labels = np.asarray(labels)
     scores = np.asarray(scores, dtype=float)
     user_ids = np.asarray(user_ids)
+    n = len(user_ids)
+    # 先按 user_ids 排序，使同一用户的样本在数组中连续排列，整体只需 O(n log n)。
+    # 切忌写成 for u in np.unique(user_ids): mask = user_ids == u，那样每个用户都要扫全表，复杂度退化为 O(U · n)。
+    order = np.argsort(user_ids, kind="stable")
+    sorted_users = user_ids[order]
+    sorted_labels = labels[order]
+    sorted_scores = scores[order]
+    boundaries = np.flatnonzero(sorted_users[1:] != sorted_users[:-1]) + 1
+    starts = np.concatenate([[0], boundaries])
+    ends = np.concatenate([boundaries, [n]])
+
     weighted_sum, total_weight = 0.0, 0.0
-    for user in np.unique(user_ids):
-        mask = user_ids == user
-        user_labels = labels[mask]
+    for start, end in zip(starts, ends):
+        user_labels = sorted_labels[start:end]
+        weight = end - start  # 按该用户的样本数（曝光数）加权，不是各用户简单平均
         n_pos = int((user_labels == 1).sum())
-        if n_pos == 0 or n_pos == len(user_labels):
+        if n_pos == 0 or n_pos == weight:
             continue  # 只有一类样本的用户没有正负样本对，AUC 无定义：跳过，也不计入权重
-        weight = len(user_labels)  # 按该用户的样本数（曝光数）加权，不是各用户简单平均
-        weighted_sum += weight * auc(user_labels, scores[mask])
+        weighted_sum += weight * auc(user_labels, sorted_scores[start:end])
         total_weight += weight
     return float(weighted_sum / total_weight)

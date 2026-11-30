@@ -29,3 +29,17 @@ new = "(u * i).sum(dim=-1, keepdim=True)"
 name = "写成了矩阵乘法，得到 [B, B] 的两两打分"
 old = "(u * i).sum(dim=-1)"
 new = "u @ i.T"
+
+[[mutant]]
+name = "保留默认 N(0, 1) 初始化，高维下初始预测分过大"
+old = """        nn.init.normal_(self.user_emb.weight, std=0.01)
+        nn.init.normal_(self.item_emb.weight, std=0.01)
+"""
+new = ""
+
+[[mutant]]
+name = "两张表全部初始化为 0，落在鞍点上无梯度"
+old = """        nn.init.normal_(self.user_emb.weight, std=0.01)
+        nn.init.normal_(self.item_emb.weight, std=0.01)"""
+new = """        nn.init.zeros_(self.user_emb.weight)
+        nn.init.zeros_(self.item_emb.weight)"""

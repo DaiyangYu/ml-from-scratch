@@ -21,6 +21,22 @@ def test_parameters_follow_readme():
     paired(MF, Reference, 20, 30, dim=8)
 
 
+def test_initial_scores_and_nonzero_gradients():
+    torch.manual_seed(0)
+    model = MF(100, 100, dim=64)
+    u = torch.randint(0, 100, (32,))
+    i = torch.randint(0, 100, (32,))
+    scores = model(u, i)
+    assert scores.abs().max().item() < 2.0, (
+        f"dim=64 下初始预测分最大绝对值达 {scores.abs().max().item():.2f}，请做小方差初始化（避免默认 N(0,1) 点积方差爆炸）"
+    )
+    scores.sum().backward()
+    assert model.user_emb.weight.grad is not None and model.user_emb.weight.grad.abs().sum().item() > 0, (
+        "两张表不能全初始化为 0，否则点积在起点没有梯度"
+    )
+    assert model.item_emb.weight.grad is not None and model.item_emb.weight.grad.abs().sum().item() > 0
+
+
 def test_hand_computed_values():
     model = MF(2, 3, dim=2)
     with torch.no_grad():

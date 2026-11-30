@@ -1,29 +1,34 @@
 # 典型的错误写法。每一项是对参考实现的一处替换；`uv run drill verify` 会确认测试能拦住它们。
 
 [[mutant]]
-name = "pCTCVR 写成两个概率相加"
+name = "predict_proba 中 pCTCVR 写成两个概率相加"
 old = "return p_ctr, p_cvr, p_ctr * p_cvr"
 new = "return p_ctr, p_cvr, p_ctr + p_cvr"
 
 [[mutant]]
-name = "第三个返回值直接返回了 pCVR"
-old = "return p_ctr, p_cvr, p_ctr * p_cvr"
-new = "return p_ctr, p_cvr, p_cvr"
-
-[[mutant]]
 name = "CVR 也用了 CTR 塔"
-old = "p_cvr = self.cvr_tower(x).squeeze(-1)"
-new = "p_cvr = self.ctr_tower(x).squeeze(-1)"
+old = "return self.ctr_tower(x).squeeze(-1), self.cvr_tower(x).squeeze(-1)"
+new = "return self.ctr_tower(x).squeeze(-1), self.ctr_tower(x).squeeze(-1)"
 
 [[mutant]]
-name = "输出没有去掉最后一维，形状是 [B, 1]"
-old = "p_ctr = self.ctr_tower(x).squeeze(-1)"
-new = "p_ctr = self.ctr_tower(x)"
+name = "先做 sigmoid 相乘再调 F.binary_cross_entropy（logit>=20 时饱和到 1.0 导致梯度归零）"
+old = """    log_p_ctcvr = F.logsigmoid(ctr_logit) + F.logsigmoid(cvr_logit)
+    # 1 - σ(z1)σ(z2) = [(1+e^-z1)(1+e^-z2) - 1] / [(1+e^-z1)(1+e^-z2)] = σ(z1)σ(z2)(e^-z1 + e^-z2 + e^(-z1-z2))
+    # 若直接写 F.binary_cross_entropy(sigmoid(z1)*sigmoid(z2), y)，float32 下 z>=20 时 p=1.0 会触发截断导致梯度归零
+    neg_terms = torch.stack([-ctr_logit, -cvr_logit, -ctr_logit - cvr_logit], dim=-1)
+    log_1_minus_p = log_p_ctcvr + torch.logsumexp(neg_terms, dim=-1)
+    ctcvr_loss = -(y * log_p_ctcvr + (1.0 - y) * log_1_minus_p).mean()"""
+new = "    ctcvr_loss = F.binary_cross_entropy(torch.sigmoid(ctr_logit) * torch.sigmoid(cvr_logit), y)"
 
 [[mutant]]
-name = "CTCVR 这一项的标签用成了点击标签"
-old = "F.binary_cross_entropy(p_ctcvr, conversion.float())"
-new = "F.binary_cross_entropy(p_ctcvr, click.float())"
+name = "展开 1 - σ(z1)σ(z2) 时漏掉了交叉项 e^(-z1 - z2)"
+old = "[-ctr_logit, -cvr_logit, -ctr_logit - cvr_logit]"
+new = "[-ctr_logit, -cvr_logit]"
+
+[[mutant]]
+name = "CTCVR 这一项的标签误用成了点击标签"
+old = "y = conversion.float()"
+new = "y = click.float()"
 
 [[mutant]]
 name = "损失漏掉 CTR 这一项"
@@ -36,11 +41,6 @@ old = "return ctr_loss + ctcvr_loss"
 new = "return ctr_loss"
 
 [[mutant]]
-name = "CTCVR 这一项只在点击样本上计算"
-old = "ctcvr_loss = F.binary_cross_entropy(p_ctcvr, conversion.float())"
-new = "ctcvr_loss = F.binary_cross_entropy(p_ctcvr[click.bool()], conversion.float()[click.bool()]) if click.bool().any() else p_ctcvr.sum() * 0"
-
-[[mutant]]
-name = "损失对 batch 求和而不是取平均"
-old = "ctr_loss = F.binary_cross_entropy(p_ctr, click.float())"
-new = "ctr_loss = F.binary_cross_entropy(p_ctr, click.float(), reduction=\"sum\")"
+name = "CTCVR 损失只在点击样本上计算（退回样本选择偏差）"
+old = "ctcvr_loss = -(y * log_p_ctcvr + (1.0 - y) * log_1_minus_p).mean()"
+new = "m = click.bool(); ctcvr_loss = -(y[m] * log_p_ctcvr[m] + (1.0 - y[m]) * log_1_minus_p[m]).mean() if m.any() else ctr_loss * 0"

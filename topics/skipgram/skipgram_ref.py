@@ -11,6 +11,11 @@ class SkipGramNS(nn.Module):
         # 两张表：同一个词作中心词和作上下文词时用不同的向量。训练完通常只保留中心词表
         self.center_emb = nn.Embedding(vocab_size, dim)
         self.context_emb = nn.Embedding(vocab_size, dim)
+        # 按 Mikolov 原版 word2vec.c：中心词小范围均匀随机，上下文词置 0（初始内积为 0、初始概率 0.5，且第 1 步即有非零梯度）；
+        # 若保留默认 N(0, 1)，dim=100 时初始内积标准差高达 10，大量样本在起点即梯度饱和
+        bound = 0.5 / dim
+        nn.init.uniform_(self.center_emb.weight, -bound, bound)
+        nn.init.zeros_(self.context_emb.weight)
 
     def forward(self, center, pos_context, neg_contexts):
         u = self.center_emb(center)             # [B, dim]

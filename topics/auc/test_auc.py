@@ -218,3 +218,37 @@ def test_gauc_matches_reference(seed):
     assert gauc(labels, scores, user_ids) == pytest.approx(reference_gauc(labels, scores, user_ids), abs=1e-12), (
         "与参考实现不一致"
     )
+
+
+LARGE_GAUC_CASE = """
+import resource
+import numpy as np
+from auc import gauc
+resource.setrlimit(resource.RLIMIT_AS, (4 << 30, 4 << 30))
+rng = np.random.default_rng(0)
+n, num_users = 800_000, 30_000
+user_ids = rng.integers(0, num_users, n)
+labels = rng.integers(0, 2, n)
+scores = np.round(rng.random(n), 4)
+print(repr(float(gauc(labels, scores, user_ids))))
+"""
+
+
+def test_gauc_large_input_is_fast_enough():
+    """80 万样本、3 万用户：按 user_ids 排序切片只需约 0.4s，逐用户扫全表 user_ids == u 需要 O(U·n) 超时。"""
+    try:
+        result = subprocess.run(
+            [sys.executable, "-c", LARGE_GAUC_CASE],
+            cwd=Path(__file__).parent, capture_output=True, text=True, timeout=6,
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail("GAUC 在 80 万样本、3 万用户下 6 秒内未算完，需要先按 user_ids 排序切片的 O(n log n) 写法，不能逐用户扫全表")
+    error = result.stderr.strip().splitlines()[-1] if result.stderr.strip() else ""
+    assert result.returncode == 0, f"GAUC 大规模用例运行失败：{error}"
+    rng = np.random.default_rng(0)
+    n, num_users = 800_000, 30_000
+    user_ids = rng.integers(0, num_users, n)
+    labels = rng.integers(0, 2, n)
+    scores = np.round(rng.random(n), 4)
+    value = float(result.stdout.strip().splitlines()[-1])
+    assert value == pytest.approx(reference_gauc(labels, scores, user_ids), abs=1e-9), "大规模用例下 GAUC 结果不对"
