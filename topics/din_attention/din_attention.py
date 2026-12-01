@@ -15,10 +15,10 @@ class DINAttention(nn.Module):
 
     def forward(self, target, history, mask=None):  # [B, dim], [B, L, dim], [B, L] -> [B, dim]
         B,L,dim = history.shape
-        t = target.unsqueeze(1).expand(B,L,dim)  # [B,L,dim]
-        feats = torch.concat([t,history,t-history,t*history],dim=-1)  # [B,L,4*dim]
-        scores = self.mlp(feats).squeeze(-1)  # [B,L]
+        target = target.unsqueeze(1).expand(B,L,dim)
+        X = torch.concat([target,history,target-history,target*history],dim=-1)  # [B,L,4*dim]
+        interests = self.mlp(X).squeeze(-1)  # [B,L]
         if mask is not None:
-            scores = scores.masked_fill(mask == 0,0.0)
-        return (scores.unsqueeze(-1)*history).sum(dim=1)  # [B,dim]
+            interests = interests.masked_fill(mask == 0,0.0)
+        return (interests.unsqueeze(-1)*history).sum(dim=1)
 
