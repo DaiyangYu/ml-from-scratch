@@ -62,3 +62,36 @@ new = """    hist_end_idx = np.zeros(len(user_ids), dtype=np.int32)
     unique_click_u, click_starts, click_counts = np.unique(
         click_user_ids, return_index=True, return_counts=True
     )"""
+
+[[mutant]]
+name = "批切片超长时从 starts 起截（取了最早而非最近的 seq_len 条）"
+old = "begins = ends - lengths"
+new = "begins = starts"
+
+[[mutant]]
+name = "批切片掩码写成 <=，多取了一位有效长度"
+old = "mask = pos[None, :] < lengths[:, None]"
+new = "mask = pos[None, :] <= lengths[:, None]"
+
+[[mutant]]
+name = "批切片缺少第一步安全下标替换，流末尾附近直接越界"
+old = "gather_idx = np.where(mask, begins[:, None] + pos[None, :], 0)"
+new = "gather_idx = begins[:, None] + pos[None, :]"
+
+[[mutant]]
+name = "批切片缺少第二步清零，补齐位被 click_video_ids[0] 污染"
+old = "hist_vid = np.where(mask, click_video_ids[gather_idx], 0).astype(np.int32, copy=False)"
+new = "hist_vid = click_video_ids[gather_idx].astype(np.int32, copy=False)"
+
+[[mutant]]
+name = "批切片写成了左补齐而非右侧补 0"
+old = """    mask = pos[None, :] < lengths[:, None]
+    # 两步 where 实现安全 gather：先用合法下标 0 防越界，再把补齐位洗回 0（<PAD>）
+    gather_idx = np.where(mask, begins[:, None] + pos[None, :], 0)"""
+new = """    mask = pos[None, :] >= (seq_len - lengths[:, None])
+    gather_idx = np.where(mask, ends[:, None] - seq_len + pos[None, :], 0)"""
+
+[[mutant]]
+name = "批切片未处理全局点击流为空（M == 0），索引哨兵 0 触发越界"
+old = "if batch_size == 0 or seq_len == 0 or click_video_ids.size == 0:"
+new = "if batch_size == 0 or seq_len == 0:"

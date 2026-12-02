@@ -1,4 +1,4 @@
-"""严格因果的历史点击流与指针的测试。"""
+"""严格因果的历史点击流与批量切片的测试。"""
 
 import subprocess
 import sys
@@ -7,8 +7,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from causal_history import build_causal_hist_end_idx
-from causal_history_ref import build_causal_hist_end_idx as reference_build
+from causal_history import build_causal_hist_end_idx, slice_click_history_batch
+from causal_history_ref import (
+    build_causal_hist_end_idx as reference_build,
+    slice_click_history_batch as reference_slice,
+)
 
 
 def expected_history_by_definition(user_ids, time_ms, is_click):
@@ -25,6 +28,24 @@ def expected_history_by_definition(user_ids, time_ms, is_click):
     return clicks, per_sample
 
 
+def slice_batch_by_definition(
+    click_video_ids, user_start, batch_user_ids, batch_hist_end_idx, seq_len
+):
+    """按定义逐样本切片：取每个样本最近 seq_len 条点击并右侧补 0。"""
+    batch_size = len(batch_user_ids)
+    hist_vid = np.zeros((batch_size, seq_len), dtype=np.int32)
+    hist_mask = np.zeros((batch_size, seq_len), dtype=np.float32)
+    for i, (u, end) in enumerate(zip(batch_user_ids, batch_hist_end_idx)):
+        start = int(user_start[int(u)])
+        end_int = int(end)
+        avail = max(end_int - start, 0)
+        length = min(avail, seq_len)
+        if length > 0:
+            hist_vid[i, :length] = click_video_ids[end_int - length : end_int]
+            hist_mask[i, :length] = 1.0
+    return hist_vid, hist_mask
+
+
 def make_sorted_log(seed, n=200, num_users=15, click_rate=0.3, time_levels=None, user_stride=1):
     """生成按 (user_id, time_ms) 升序排列的模拟曝光日志。"""
     rng = np.random.default_rng(seed)
@@ -32,7 +53,7 @@ def make_sorted_log(seed, n=200, num_users=15, click_rate=0.3, time_levels=None,
     if time_levels is None:
         time_ms = rng.integers(1_700_000_000_000, 1_700_000_100_000, n, dtype=np.int64)
     else:
-        time_ms = (1_700_000_000_000 + rng.integers(0, time_levels, n, dtype=np.int64))
+        time_ms = 1_700_000_000_000 + rng.integers(0, time_levels, n, dtype=np.int64)
     is_click = (rng.random(n) < click_rate).astype(np.int8)
 
     order = np.lexsort((time_ms, user_ids))
@@ -80,6 +101,21 @@ def assert_slices_match_definition(user_ids, time_ms, is_click, result):
             f"期望 {expected_per_sample[i]}，实际 {sliced_times}"
         )
 
+
+def assert_batch_equal(actual, expected):
+    hist_vid, hist_mask = actual
+    exp_vid, exp_mask = expected
+    assert isinstance(hist_vid, np.ndarray), "hist_vid 应为 numpy 数组"
+    assert isinstance(hist_mask, np.ndarray), "hist_mask 应为 numpy 数组"
+    assert hist_vid.shape == exp_vid.shape, f"hist_vid 形状应为 {exp_vid.shape}，实际为 {hist_vid.shape}"
+    assert hist_mask.shape == exp_mask.shape, f"hist_mask 形状应为 {exp_mask.shape}，实际为 {hist_mask.shape}"
+    assert hist_vid.dtype == np.int32, f"hist_vid 的 dtype 应为 int32，实际为 {hist_vid.dtype}"
+    assert hist_mask.dtype == np.float32, f"hist_mask 的 dtype 应为 float32，实际为 {hist_mask.dtype}"
+    assert np.array_equal(hist_vid, exp_vid), f"hist_vid 不正确：\n实际：{hist_vid}\n期望：{exp_vid}"
+    assert np.array_equal(hist_mask, exp_mask), f"hist_mask 不正确：\n实际：{hist_mask}\n期望：{exp_mask}"
+
+
+# ---------- build_causal_hist_end_idx ----------
 
 def test_hand_computed_multi_user_and_same_ms():
     """手算用例：涵盖多用户偏移、冷启动用户、点击自身不穿越、同毫秒多曝光不泄露。"""
@@ -238,3 +274,114 @@ def test_large_input_is_fast_enough():
     actual_summary = result.stdout.strip().splitlines()[-1]
     expected_summary = f"{len(ref_cu)} {len(ref_us)} {int(ref_end.sum(dtype=np.int64))}"
     assert actual_summary == expected_summary, "大规模用例结果与参考实现不一致"
+
+
+# ---------- slice_click_history_batch ----------
+
+def test_slice_hand_computed():
+    """手算用例：覆盖超长截最近、恰好等长、短于 seq_len 右补 0、冷启动空历史、流末尾防越界。"""
+    # 用户 0 点击流：[11, 12, 13, 14, 15]（start=0）
+    # 用户 1 无点击（start=0, end=0）
+    # 用户 2 点击流：[21, 22]（start=5，紧贴全局点击流末尾 M=7）
+    click_vids = np.array([11, 12, 13, 14, 15, 21, 22], dtype=np.int32)
+    user_start = np.array([0, 0, 5], dtype=np.int32)
+    batch_u = np.array([0, 0, 0, 1, 2, 2], dtype=np.int32)
+    batch_end = np.array([5, 3, 2, 0, 7, 6], dtype=np.int32)
+
+    actual = slice_click_history_batch(click_vids, user_start, batch_u, batch_end, seq_len=3)
+    expected_vid = np.array(
+        [
+            [13, 14, 15],  # avail=5 > 3：截最近 3 条
+            [11, 12, 13],  # avail=3 == 3
+            [11, 12, 0],   # avail=2 < 3：右侧补 0，不能被 click_vids[0]=11 污染
+            [0, 0, 0],     # 冷启动用户
+            [21, 22, 0],   # 紧贴流末尾 M=7：下标 7 不能越界
+            [21, 0, 0],    # 紧贴流末尾且只剩 1 条
+        ],
+        dtype=np.int32,
+    )
+    expected_mask = np.array(
+        [
+            [1.0, 1.0, 1.0],
+            [1.0, 1.0, 1.0],
+            [1.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [1.0, 0.0, 0.0],
+        ],
+        dtype=np.float32,
+    )
+    assert_batch_equal(actual, (expected_vid, expected_mask))
+
+
+def test_slice_defensive_end_less_than_start():
+    """即使传入 end < start，也应按 avail=0 安全返回全 0，不能产生负长度或越界。"""
+    click_vids = np.array([101, 102, 103, 104], dtype=np.int32)
+    user_start = np.array([0, 3], dtype=np.int32)
+    batch_u = np.array([1, 0], dtype=np.int32)
+    batch_end = np.array([1, 2], dtype=np.int32)  # 用户 1 的 end=1 < start=3
+
+    actual = slice_click_history_batch(click_vids, user_start, batch_u, batch_end, seq_len=3)
+    expected = slice_batch_by_definition(click_vids, user_start, batch_u, batch_end, seq_len=3)
+    assert_batch_equal(actual, expected)
+
+
+def test_slice_empty_click_stream():
+    """全局点击流为空（M == 0）时，不能因索引哨兵 0 触发 IndexError。"""
+    click_vids = np.array([], dtype=np.int32)
+    user_start = np.array([0, 0, 0], dtype=np.int32)
+    batch_u = np.array([0, 2, 1], dtype=np.int32)
+    batch_end = np.array([0, 0, 0], dtype=np.int32)
+
+    actual = slice_click_history_batch(click_vids, user_start, batch_u, batch_end, seq_len=4)
+    expected = (np.zeros((3, 4), dtype=np.int32), np.zeros((3, 4), dtype=np.float32))
+    assert_batch_equal(actual, expected)
+
+
+def test_slice_empty_batch_and_zero_seq_len():
+    click_vids = np.array([7, 8, 9], dtype=np.int32)
+    user_start = np.array([0, 2], dtype=np.int32)
+
+    empty_b = slice_click_history_batch(
+        click_vids, user_start, np.array([], dtype=np.int32), np.array([], dtype=np.int32), seq_len=5
+    )
+    assert_batch_equal(empty_b, (np.zeros((0, 5), dtype=np.int32), np.zeros((0, 5), dtype=np.float32)))
+
+    zero_l = slice_click_history_batch(
+        click_vids, user_start, np.array([0, 1], dtype=np.int32), np.array([2, 3], dtype=np.int32), seq_len=0
+    )
+    assert_batch_equal(zero_l, (np.zeros((2, 0), dtype=np.int32), np.zeros((2, 0), dtype=np.float32)))
+
+
+@pytest.mark.parametrize("seed, seq_len", [(10, 1), (11, 5), (12, 20), (13, 50)])
+def test_end_to_end_build_and_slice_matches_definition(seed, seq_len):
+    """端到端闭环检验：先建指针再按 batch 切片，逐样本对照暴力定义。"""
+    user_ids, time_ms, is_click = make_sorted_log(
+        seed, n=250, num_users=18, click_rate=0.4, time_levels=25, user_stride=2
+    )
+    rng = np.random.default_rng(seed + 100)
+    video_ids = rng.integers(1, 5000, len(user_ids), dtype=np.int32)
+
+    click_u, click_t, user_start_dict, hist_end_idx = build_causal_hist_end_idx(
+        user_ids, time_ms, is_click
+    )
+    click_vids = video_ids[is_click == 1]
+
+    max_uid = int(user_ids.max())
+    user_start_arr = np.zeros(max_uid + 1, dtype=np.int32)
+    for u, s in user_start_dict.items():
+        user_start_arr[int(u)] = int(s)
+
+    # 打乱 batch 顺序，模拟训练时的 DataLoader 随机采样
+    perm = rng.permutation(len(user_ids))
+    actual = slice_click_history_batch(
+        click_vids, user_start_arr, user_ids[perm], hist_end_idx[perm], seq_len=seq_len
+    )
+    expected_def = slice_batch_by_definition(
+        click_vids, user_start_arr, user_ids[perm], hist_end_idx[perm], seq_len=seq_len
+    )
+    expected_ref = reference_slice(
+        click_vids, user_start_arr, user_ids[perm], hist_end_idx[perm], seq_len=seq_len
+    )
+    assert_batch_equal(actual, expected_def)
+    assert_batch_equal(actual, expected_ref)
