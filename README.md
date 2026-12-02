@@ -33,6 +33,7 @@
 | [youtube_dnn](topics/youtube_dnn) | YouTubeDNN 召回 | 10 分钟 |
 | [augru](topics/augru) | DIEN 的 AUGRU 单元 | 15 分钟 |
 | [esmm](topics/esmm) | ESMM（全空间多任务与对数域稳定损失） | 12 分钟 |
+| [causal_history](topics/causal_history) | 严格因果的历史点击流与指针 | 10 分钟 |
 
 ## 用法
 

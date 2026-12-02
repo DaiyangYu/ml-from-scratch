@@ -1,0 +1,64 @@
+# 典型的错误写法。每一项是对参考实现的一处替换；`uv run drill verify` 会确认测试能拦住它们。
+
+[[mutant]]
+name = "使用 side='right'，导致点击自身和同毫秒曝光互相泄露"
+old = 'click_time_ms[cs:ce], time_ms[ls : ls + lc], side="left"'
+new = 'click_time_ms[cs:ce], time_ms[ls : ls + lc], side="right"'
+
+[[mutant]]
+name = "忘记加回用户点击流起点 cs，把局部相对偏移直接当全局下标"
+old = "hist_end_idx[ls : ls + lc] = (cs + rel_pos).astype(np.int32)"
+new = "hist_end_idx[ls : ls + lc] = rel_pos.astype(np.int32)"
+
+[[mutant]]
+name = "在全局 click_time_ms 上二分，未限制在当前用户区间 [cs:ce)"
+old = "click_time_ms[cs:ce], time_ms[ls : ls + lc]"
+new = "click_time_ms, time_ms[ls : ls + lc]"
+
+[[mutant]]
+name = "用户点击右边界只用了点击次数 c，漏加起始偏移 s"
+old = "int(u): (int(s), int(s + c))"
+new = "int(u): (int(s), int(c))"
+
+[[mutant]]
+name = "混淆曝光表与点击表坐标系，把曝光起点 ls 记作 user_click_start"
+old = "user_click_start[u_int] = cs"
+new = "user_click_start[u_int] = int(ls)"
+
+[[mutant]]
+name = "未记录从未点击过的冷启动用户到 user_click_start"
+old = """        if u_int not in user_click_bounds:
+            # 从未点击过的冷启动用户：起止指针均为 0，使切片为空
+            user_click_start[u_int] = 0
+            hist_end_idx[ls : ls + lc] = 0
+            continue"""
+new = """        if u_int not in user_click_bounds:
+            continue"""
+
+[[mutant]]
+name = "忘记按 is_click == 1 过滤，直接把全部曝光当点击流"
+old = "mask = is_click == 1"
+new = "mask = np.ones_like(is_click, dtype=bool)"
+
+[[mutant]]
+name = "逐用户全表布尔掩码定位区间（复杂度 O(U·N)，用户多时超时）"
+old = """    unique_click_u, click_starts, click_counts = np.unique(
+        click_user_ids, return_index=True, return_counts=True
+    )"""
+new = """    hist_end_idx = np.zeros(len(user_ids), dtype=np.int32)
+    user_click_start = {}
+    for u in np.unique(user_ids):
+        u_int = int(u)
+        log_pos = np.flatnonzero(user_ids == u)
+        click_pos = np.flatnonzero(click_user_ids == u)
+        if len(click_pos) == 0:
+            user_click_start[u_int] = 0
+            continue
+        cs = int(click_pos[0])
+        user_click_start[u_int] = cs
+        rel_pos = np.searchsorted(click_time_ms[click_pos], time_ms[log_pos], side="left")
+        hist_end_idx[log_pos] = (cs + rel_pos).astype(np.int32)
+    return click_user_ids, click_time_ms, user_click_start, hist_end_idx
+    unique_click_u, click_starts, click_counts = np.unique(
+        click_user_ids, return_index=True, return_counts=True
+    )"""
