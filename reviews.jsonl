@@ -18,3 +18,4 @@
 {"topic": "deepfm", "time": "2026-12-01T03:48:34+00:00", "event": "pause"}
 {"topic": "logistic_regression", "time": "2026-12-01T03:48:46+00:00", "event": "pause"}
 {"topic": "din_attention", "time": "2026-12-01T03:48:59+00:00", "event": "pause"}
+{"topic": "mmoe", "time": "2026-12-03T02:54:26+00:00", "rating": "hard", "passed": true, "first_run_passed": false, "failed_runs": 2, "minutes": 19, "peeked": false, "conceptual": true}
