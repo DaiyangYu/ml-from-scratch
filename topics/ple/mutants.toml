@@ -1,0 +1,41 @@
+# 典型的错误写法。每一项是对参考实现的一处替换；`uv run drill verify` 会确认测试能拦住它们。
+
+[[mutant]]
+name = "任务门控拼接专家的顺序写反（先共享专家再专属专家）"
+old = "selected = torch.stack(specific_outs[k] + shared_outs, dim=1)"
+new = "selected = torch.stack(shared_outs + specific_outs[k], dim=1)"
+
+[[mutant]]
+name = "所有任务门控都拼入了第 0 个任务的专属专家"
+old = "selected = torch.stack(specific_outs[k] + shared_outs, dim=1)"
+new = "selected = torch.stack(specific_outs[0] + shared_outs, dim=1)"
+
+[[mutant]]
+name = "任务门控的 selector 误用成了 shared_input（高层各任务未用各自的上一层输出）"
+old = "weight = torch.softmax(self.task_gates[k](task_inputs[k]), dim=-1)"
+new = "weight = torch.softmax(self.task_gates[k](shared_input), dim=-1)"
+
+[[mutant]]
+name = "任务专属专家的输入误用成了 shared_input"
+old = "[expert(task_inputs[k]) for expert in experts_k]"
+new = "[expert(shared_input) for expert in experts_k]"
+
+[[mutant]]
+name = "任务门控的权重没有做 softmax"
+old = "weight = torch.softmax(self.task_gates[k](task_inputs[k]), dim=-1)"
+new = "weight = self.task_gates[k](task_inputs[k])"
+
+[[mutant]]
+name = "任务门控权重补维的位置不对（专家总数等于输出维度时不报错）"
+old = "task_outputs.append((weight.unsqueeze(-1) * selected).sum(dim=1))"
+new = "task_outputs.append((weight.unsqueeze(1) * selected).sum(dim=1))"
+
+[[mutant]]
+name = "共享门控的 softmax 做在了 batch 维而不是专家维"
+old = "shared_weight = torch.softmax(self.shared_gate(shared_input), dim=-1)"
+new = "shared_weight = torch.softmax(self.shared_gate(shared_input), dim=0)"
+
+[[mutant]]
+name = "高层丢弃了上一层共享门控的输出，继续传入原始输入 x（in_dim == expert_dim 时不报错）"
+old = "task_inputs, shared_input = layer(task_inputs, shared_input)"
+new = "task_inputs, _ = layer(task_inputs, shared_input)"
