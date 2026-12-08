@@ -20,3 +20,4 @@
 {"topic": "din_attention", "time": "2026-12-01T03:48:59+00:00", "event": "pause"}
 {"topic": "mmoe", "time": "2026-12-03T02:54:26+00:00", "rating": "hard", "passed": true, "first_run_passed": false, "failed_runs": 2, "minutes": 19, "peeked": false, "conceptual": true}
 {"topic": "mmoe", "time": "2026-12-04T08:37:51+00:00", "rating": "good", "passed": true, "first_run_passed": true, "failed_runs": 0, "minutes": 16, "peeked": false}
+{"topic": "ple", "time": "2026-12-08T08:12:16+00:00", "rating": "again", "passed": true, "first_run_passed": false, "failed_runs": 1, "minutes": 59, "peeked": true}
