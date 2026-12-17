@@ -13,20 +13,20 @@ class ResidualQuantizer(nn.Module):
         bound = 1/codebook_size
         for codebook in self.codebooks:
             nn.init.uniform_(codebook.weight,-bound,bound)
+
     def forward(self, z):  # [B, dim] -> z_q [B, dim], loss 标量, codes [B, num_levels]
         residual = z  # [B, dim]
-        quantized = torch.zeros_like(z)  # [B,dim]
-        loss = z.new_zeros(())  # ()
         codes = []
+        quantized = torch.zeros_like(z)
+        loss = z.new_zeros(())
         for codebook in self.codebooks:
             weight = codebook.weight  # [K,dim]
-            distances = residual.pow(2).sum(dim=1,keepdim=True) + weight.pow(2).sum(dim=1) - 2*residual@weight.T  # [B,K]
+            distances = residual.pow(2).sum(dim=1,keepdim=True) + weight.pow(2).sum(dim=1) - 2*residual@weight.T 
             index = distances.argmin(dim=-1)  # [B,]
             e = codebook(index)  # [B,dim]
-            loss = loss + F.mse_loss(e,residual.detach()) + self.beta*F.mse_loss(residual,e.detach())
-            quantized = quantized+e
-            residual = residual - e.detach()
+            loss+=(F.mse_loss(e,residual.detach())+self.beta*F.mse_loss(residual,e.detach()))
+            residual = residual - e.detach()  # 不从残差更新码本
+            quantized += e
             codes.append(index)  # list of [B,]
         z_q = z + (quantized-z).detach()
-        return z_q, loss, torch.stack(codes,dim=-1)
-
+        return z_q,loss, torch.stack(codes,dim=-1)
